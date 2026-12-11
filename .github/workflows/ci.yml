@@ -1,0 +1,86 @@
+name: Portfolio CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    name: Lint, Test & Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            web/package-lock.json
+
+      - name: Install core dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Install web dependencies
+        working-directory: web
+        run: npm ci --no-audit --no-fund
+
+      - name: Syntax lint
+        run: npm run lint
+
+      - name: Verify discovery self-test & synthetic demo seeder
+        run: |
+          node discover-india.mjs --self-test
+          demo_dir="$(mktemp -d)"
+          node scripts/demo-mode.mjs --seed-dir "$demo_dir"
+          test -f "$demo_dir/output/india-discovery-latest.json"
+          test -f "$demo_dir/reports/daily-digest-2026-12-11.md"
+          rm -rf "$demo_dir"
+
+      - name: Core regression tests
+        run: |
+          node --test \
+            tests/india-discovery.test.mjs \
+            tests/providers/nat64-guard.test.mjs \
+            tests/ats-board-url.test.mjs \
+            tests/verify-cv-facts-structured-fields.test.mjs \
+            tests/architecture-diagrams.test.mjs \
+            tests/pipeline-lock.test.mjs \
+            tests/web-import-guard.test.mjs \
+            tests/company-funded.test.mjs \
+            tests/liveness-robots-gate.test.mjs \
+            tests/dir-lock.test.mjs \
+            tests/no-user-data-batch-guard.test.mjs \
+            tests/workflow-action-pins.test.mjs \
+            tests/workflow-checkout-credentials.test.mjs \
+            tests/workflow-run-interpolation.test.mjs
+
+      - name: Web TypeScript typecheck
+        working-directory: web
+        run: npm run typecheck
+
+      - name: Web production build
+        working-directory: web
+        run: npm run build
+
+      - name: Web regression tests
+        working-directory: web
+        run: npm test
