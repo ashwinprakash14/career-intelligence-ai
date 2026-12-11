@@ -258,7 +258,8 @@ opencode.json
 .hermes.md
 career-dashboard
 career-dashboard.exe
-package-lock.json
+# Track root and web package-lock.json for reproducible npm ci builds in CI
+!/package-lock.json
 !web/package-lock.json
 
 # Playwright MCP server run artifacts (ephemeral, machine-local)
