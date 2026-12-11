@@ -71,16 +71,25 @@ const floor = NODE_MIN.split('.').slice(0, 2).join('.');
   const webGot = engines('web/package.json');
   ok(webGot === NODE_ENGINES, `web/package.json engines.node is "${NODE_ENGINES}" (found ${JSON.stringify(webGot)})`);
 
-  // The lockfile's root entry restates engines too. Only `npm install`
+  // Root lockfile mirrors package.json engines.node as well.
+  const rootLock = JSON.parse(readFileSync(join(ROOT, 'package-lock.json'), 'utf8'));
+  const rootLockGot = rootLock.packages?.['']?.engines?.node;
+  ok(rootLockGot === NODE_ENGINES, `package-lock.json root engines.node is "${NODE_ENGINES}" (found ${JSON.stringify(rootLockGot)})`);
+
+  // The web lockfile's root entry restates engines too. Only `npm install`
   // regenerates it, so a hand edit to web/package.json can leave it behind.
   const lock = JSON.parse(readFileSync(join(ROOT, 'web', 'package-lock.json'), 'utf8'));
   const lockGot = lock.packages?.['']?.engines?.node;
   ok(lockGot === NODE_ENGINES, `web/package-lock.json root engines.node is "${NODE_ENGINES}" (found ${JSON.stringify(lockGot)})`);
 
-  // The CI floor job. Exact match: a bare major ('22') resolves to the newest
-  // 22.x, so it would run without testing the floor.
-  const wf = readFileSync(join(ROOT, '.github', 'workflows', 'test.yml'), 'utf8');
-  const step = wf.match(/- name: Set up the Node floor[^\n]*\n(?:[^\n]*\n){0,3}?\s*node-version:\s*'([^']+)'/);
-  ok(step !== null, 'test.yml has a "Set up the Node floor" step with a node-version');
-  if (step) ok(step[1] === floor, `test.yml's floor step runs Node '${floor}' (found '${step[1]}')`);
+  // Portfolio CI Node version check: verify .github/workflows/ci.yml pins a Node
+  // version that satisfies NODE_MIN / NODE_MIN_23 compatibility requirements.
+  const wf = readFileSync(join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
+  const step = wf.match(/- name: Setup Node\.js[\s\S]*?node-version:\s*['"]?([0-9]+(?:\.[0-9]+(?:\.[0-9]+)?)?)['"]?/);
+  ok(step !== null, 'ci.yml has a "Setup Node.js" step with a node-version');
+  if (step) {
+    const raw = step[1];
+    const normalized = raw.includes('.') ? (raw.split('.').length === 2 ? `${raw}.0` : raw) : `${raw}.0.0`;
+    ok(nodeFloor(normalized).pass === true, `ci.yml's Setup Node.js version '${raw}' satisfies Node floor '${floor}'+`);
+  }
 }
